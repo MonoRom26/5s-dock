@@ -6,4 +6,4 @@ Description: Spinning 360-degree radial ring home screen layout with RGB neon cl
 Maintainer: MonoRom
 Author: Rom
 Section: Tweaks
-Depends: mobilesubstrate | substitute | ellekit, firmware (>= 6.0), firmware (<= 16.7.16) com.dev.assistiveneonrgb
+Depends: mobilesubstrate | substitute | ellekit, firmware (>= 6.0), firmware (<= 16.7.16)
