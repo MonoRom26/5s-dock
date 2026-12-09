@@ -210,28 +210,95 @@ static void RRAttachNeonBorderToView(UIView *view) {
     RRApplyClockwiseNeonAnimations(coreLayer, @"rrCore");
 }
 
+static void RRCleanupNestedDockNeonViews(UIView *rootView, UIView *keepView) {
+    for (UIView *sub in [rootView.subviews copy]) {
+        if (sub == keepView) continue;
+        UIView *nestedNeon = objc_getAssociatedObject(sub, kDockNeonBgViewKey);
+        if (nestedNeon) {
+            [nestedNeon removeFromSuperview];
+            objc_setAssociatedObject(sub, kDockNeonBgViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        RRCleanupNestedDockNeonViews(sub, keepView);
+    }
+}
+
+static BOOL RRIsHomeButtonStyleDevice(void) {
+    if (@available(iOS 11.0, *)) {
+        UIWindow *keyWin = [UIApplication sharedApplication].keyWindow;
+        if (!keyWin) {
+            for (UIWindow *win in [UIApplication sharedApplication].windows) {
+                if (win.isKeyWindow || win.windowLevel == UIWindowLevelNormal) {
+                    keyWin = win;
+                    break;
+                }
+            }
+        }
+        if (keyWin && keyWin.safeAreaInsets.bottom > 0.0) {
+            return NO; // iPhone X and newer (notched / Dynamic Island)
+        }
+    }
+    return YES; // iPhone 7 Plus / 8 Plus / SE (classic flat edge-to-edge dock)
+}
+
 static void RRSetupDockNeonBackground(UIView *dockView) {
     if (!dockView || dockView.bounds.size.width <= 0.0 || dockView.bounds.size.height <= 0.0) return;
 
+    // Prevent double neon border when SBFloatingDockView contains an inner SBDockView (common on iPhone X / 7 Plus)
+    UIView *parent = dockView.superview;
+    while (parent) {
+        if ([parent isKindOfClass:objc_getClass("SBDockView")] ||
+            [parent isKindOfClass:objc_getClass("SBFloatingDockView")]) {
+            UIView *existingSelfNeon = objc_getAssociatedObject(dockView, kDockNeonBgViewKey);
+            if (existingSelfNeon) {
+                [existingSelfNeon removeFromSuperview];
+                objc_setAssociatedObject(dockView, kDockNeonBgViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            return;
+        }
+        parent = parent.superview;
+    }
+
+    // Hide all stock dock blur / platter / highlight background views to prevent double lines
     UIView *stockBg = nil;
     if ([dockView respondsToSelector:@selector(backgroundView)]) {
         stockBg = [(id)dockView backgroundView];
     }
-    if (!stockBg) {
-        for (UIView *sub in dockView.subviews) {
-            NSString *cls = NSStringFromClass([sub class]);
-            if ([cls rangeOfString:@"Background"].location != NSNotFound ||
-                [cls rangeOfString:@"Platter"].location != NSNotFound ||
-                [sub isKindOfClass:[UIVisualEffectView class]]) {
+
+    for (UIView *sub in dockView.subviews) {
+        if (sub == objc_getAssociatedObject(dockView, kDockNeonBgViewKey)) continue;
+        NSString *cls = NSStringFromClass([sub class]);
+        if (sub == stockBg ||
+            [cls rangeOfString:@"Background"].location != NSNotFound ||
+            [cls rangeOfString:@"Platter"].location != NSNotFound ||
+            [cls rangeOfString:@"WallpaperEffect"].location != NSNotFound ||
+            [sub isKindOfClass:[UIVisualEffectView class]]) {
+            if (!stockBg && sub.frame.size.width > 50.0) {
                 stockBg = sub;
-                break;
             }
+            sub.hidden = YES;
+            sub.alpha = 0.0;
         }
     }
 
-    if (stockBg) {
-        stockBg.hidden = YES;
-        stockBg.alpha = 0.0;
+    // Find the dock's SBIconListView (and also hide any inner SBDockView stock background if wrapped in SBFloatingDockView)
+    UIView *dockIconList = nil;
+    for (UIView *sub in dockView.subviews) {
+        if ([sub isKindOfClass:objc_getClass("SBIconListView")]) {
+            dockIconList = sub;
+            break;
+        }
+        for (UIView *inner in sub.subviews) {
+            NSString *innerCls = NSStringFromClass([inner class]);
+            if ([innerCls rangeOfString:@"Background"].location != NSNotFound ||
+                [innerCls rangeOfString:@"Platter"].location != NSNotFound ||
+                [inner isKindOfClass:[UIVisualEffectView class]]) {
+                inner.hidden = YES;
+                inner.alpha = 0.0;
+            }
+            if ([inner isKindOfClass:objc_getClass("SBIconListView")]) {
+                dockIconList = inner;
+            }
+        }
     }
 
     UIView *neonBg = objc_getAssociatedObject(dockView, kDockNeonBgViewKey);
@@ -244,23 +311,39 @@ static void RRSetupDockNeonBackground(UIView *dockView) {
         objc_setAssociatedObject(dockView, kDockNeonBgViewKey, neonBg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
+    RRCleanupNestedDockNeonViews(dockView, neonBg);
+
+    BOOL isHomeBtnDevice = RRIsHomeButtonStyleDevice();
     CGRect targetFrame = CGRectZero;
-    if (stockBg && !CGRectIsEmpty(stockBg.frame) && stockBg.frame.size.width > 50.0) {
-        targetFrame = stockBg.frame;
-    } else {
-        for (UIView *sub in dockView.subviews) {
-            if ([sub isKindOfClass:objc_getClass("SBIconListView")]) {
-                targetFrame = CGRectInset(sub.frame, -6.0, -4.0);
-                break;
-            }
-        }
-        if (CGRectIsEmpty(targetFrame)) {
+    CGFloat radius = 26.0;
+
+    if (isHomeBtnDevice) {
+        // iPhone 7 Plus / 8 Plus: convert stock flat bottom bar into a clean floating pill around dock icons
+        if (dockIconList && !CGRectIsEmpty(dockIconList.frame)) {
+            CGRect listFrame = [dockIconList.superview convertRect:dockIconList.frame toView:dockView];
+            CGFloat pillW = MIN(dockView.bounds.size.width - 24.0, listFrame.size.width + 16.0);
+            CGFloat pillH = MIN(dockView.bounds.size.height - 10.0, MAX(78.0, listFrame.size.height - 6.0));
+            CGFloat pillX = (dockView.bounds.size.width - pillW) * 0.5;
+            CGFloat pillY = listFrame.origin.y + (listFrame.size.height - pillH) * 0.5;
+            targetFrame = CGRectMake(pillX, pillY, pillW, pillH);
+        } else {
             targetFrame = CGRectInset(dockView.bounds, 12.0, 8.0);
         }
+        radius = MIN(26.0, targetFrame.size.height * 0.32);
+    } else {
+        // iPhone X / XS / 11+: match the native floating dock pill geometry
+        if (stockBg && !CGRectIsEmpty(stockBg.frame) && stockBg.frame.size.width > 50.0) {
+            targetFrame = [stockBg.superview convertRect:stockBg.frame toView:dockView];
+        } else if (dockIconList && !CGRectIsEmpty(dockIconList.frame)) {
+            CGRect listFrame = [dockIconList.superview convertRect:dockIconList.frame toView:dockView];
+            targetFrame = CGRectInset(listFrame, -8.0, -4.0);
+        } else {
+            targetFrame = CGRectInset(dockView.bounds, 10.0, 6.0);
+        }
+        radius = (stockBg && stockBg.layer.cornerRadius > 0.0) ? stockBg.layer.cornerRadius : MIN(30.0, targetFrame.size.height * 0.34);
     }
 
     neonBg.frame = targetFrame;
-    CGFloat radius = (stockBg && stockBg.layer.cornerRadius > 0.0) ? stockBg.layer.cornerRadius : MIN(30.0, targetFrame.size.height * 0.34);
     neonBg.layer.cornerRadius = radius;
 
     if (dockView.subviews.firstObject != neonBg) {
