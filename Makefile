@@ -4,7 +4,7 @@ ARCHS = armv7 arm64
 ifeq ($(THEOS_CURRENT_ARCH),armv7)
 	TARGET = iphone:clang:10.3:6.0
 else
-	TARGET = iphone:clang:14.5:7.0
+	TARGET = iphone:clang:16.5:7.0
 endif
 
 include $(THEOS)/makefiles/common.mk
