@@ -1,10 +1,12 @@
 export THEOS_DEVICE_IP = localhost
-ARCHS = armv7 arm64
 
-ifeq ($(THEOS_CURRENT_ARCH),armv7)
-	TARGET = iphone:clang:10.3:6.0
+ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
+	ARCHS = arm64
+	TARGET = iphone:clang:16.5:15.0
 else
-	TARGET = iphone:clang:16.5:7.0
+	ARCHS = armv7 arm64
+	TARGET_armv7 = iphone:clang:10.3:6.0
+	TARGET_arm64 = iphone:clang:16.5:7.0
 endif
 
 include $(THEOS)/makefiles/common.mk
