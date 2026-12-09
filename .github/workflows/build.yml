@@ -16,14 +16,19 @@ jobs:
       - name: Setup Theos
         uses: beerpiss/theos-action@v1
 
-      - name: Build DEB package
+      - name: Build Rootful and Rootless DEB packages
         run: |
           tr -d '\r' < control > control.tmp && mv control.tmp control
           tr -d '\r' < RadialRingLegacy.plist > plist.tmp && mv plist.tmp RadialRingLegacy.plist
+          
+          # 1. Build Rootful (iphoneos-arm) for iOS 6 - 14 / rootful iOS 15-16
           make clean package FINALPACKAGE=1
+          
+          # 2. Build Rootless (iphoneos-arm64) for your iPhone 7 Plus (Dopamine / palera1n rootless)
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-      - name: Upload DEB Artifact
+      - name: Upload DEB Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RadialRingLegacy-iOS6-16-deb
+          name: RadialRingLegacy-debs
           path: packages/*.deb
